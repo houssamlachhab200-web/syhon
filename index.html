@@ -378,6 +378,7 @@ async function boucle() {
       classeTenue = "";
     }
   } else if (etat === "FIGE") {
+    message("Verdict " + classeVerdict + " | l'IA voit : " + nom + " " + score.toFixed(0) + " %");
     // La piece est toujours la tant que la classe du verdict reste au-dessus du seuil.
     if (nom === classeVerdict && score >= seuil) absentDepuis = 0;
     else if (!absentDepuis) absentDepuis = Date.now();
