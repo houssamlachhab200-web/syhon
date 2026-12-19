@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SYHON — Controle qualite par IA</title>
+<style>
+  :root{
+    --navy:#1F3A5F; --vert:#16A34A; --rouge:#DC2626; --orange:#F59E0B;
+    --fond:#0E1620; --carte:#18232F; --bord:#2B3A4A; --texte:#EAF0F6; --gris:#93A4B5;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%}
+  body{background:var(--fond);color:var(--texte);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+       overscroll-behavior:none}
+  h1,h2,h3{margin:0 0 8px}
+  button{font:inherit;color:inherit;border:0;border-radius:12px;padding:14px 16px;
+         background:var(--navy);cursor:pointer}
+  button:active{filter:brightness(1.25)}
+  button[disabled]{opacity:.4}
+  .sec{background:var(--carte);border:1px solid var(--bord);border-radius:14px;padding:14px;margin:10px 0}
+  .ligne{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .plein{width:100%}
+  input,select{font:inherit;color:var(--texte);background:#0B1219;border:1px solid var(--bord);
+               border-radius:10px;padding:10px;width:100%}
+  label{display:block;font-size:13px;color:var(--gris);margin:10px 0 4px}
+  .mini{font-size:12px;color:var(--gris)}
+  .cache{display:none !important}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- =============== ACCUEIL : choix du mode =============== -->
+<style>
+  #accueil{padding:24px 18px;max-width:560px;margin:0 auto}
+  #accueil .logo{font-size:13px;letter-spacing:3px;color:var(--gris);margin-bottom:6px}
+  #accueil h1{font-size:26px}
+  .choix{display:block;width:100%;text-align:left;margin-top:14px;padding:18px;
+         background:var(--carte);border:1px solid var(--bord)}
+  .choix b{display:block;font-size:17px;margin-bottom:4px}
+  .choix span{font-size:13px;color:var(--gris)}
+</style>
+<section id="accueil">
+  <div class="logo">SYHON</div>
+  <h1>Controle qualite par IA</h1>
+  <p class="mini">Prototype du poste de controle. Choisis le role de ce telephone.</p>
+  <button class="choix" id="btnModePoste">
+    <b>Poste de controle</b>
+    <span>Ce telephone est fixe sur le prototype. Il filme la piece et decide OK ou NOK.</span>
+  </button>
+  <button class="choix" id="btnModeSuivi">
+    <b>Suivi en direct</b>
+    <span>Ce telephone regarde les resultats du poste, a distance.</span>
+  </button>
+</section>
+
+<!-- =============== POSTE DE CONTROLE =============== -->
+<style>
+  #poste{display:flex;flex-direction:column;height:100%;background:#000}
+  #zoneVideo{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}
+  #video{width:100%;height:100%;object-fit:cover;display:block}
+  #cadre{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  #cadre div{width:64vw;max-width:340px;aspect-ratio:1;border:3px dashed rgba(255,255,255,.55);border-radius:18px}
+  #voile{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+         opacity:0;transition:opacity .12s;pointer-events:none}
+  #voile.on{opacity:.94}
+  #voile b{font-size:19vw;line-height:1;font-weight:800;letter-spacing:2px}
+  #voile small{font-size:5vw;margin-top:8px;opacity:.9}
+  .ok{background:var(--vert)} .nok{background:var(--rouge)}
+  #barreHaut{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;
+             padding:10px 12px;background:linear-gradient(#000A,#0000);font-size:13px}
+  #barreHaut .pastille{width:9px;height:9px;border-radius:50%;background:var(--gris)}
+  #barreHaut .pastille.vivant{background:var(--vert)}
+  #compteurs{margin-left:auto;display:flex;gap:10px}
+  #compteurs span{font-variant-numeric:tabular-nums}
+  #panneau{background:var(--fond);padding:10px 12px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  #etat{font-size:14px;color:var(--gris);min-height:20px;margin-bottom:8px}
+  #barreBoutons{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  #barreBoutons button{padding:14px 6px;font-size:14px}
+  #histo{display:flex;gap:6px;overflow-x:auto;margin-top:10px;scroll-snap-type:x proximity}
+  #histo figure{margin:0;flex:0 0 auto;scroll-snap-align:start;text-align:center}
+  #histo img{width:54px;height:54px;object-fit:cover;border-radius:8px;display:block;border:2px solid var(--bord)}
+  #histo img.ok{border-color:var(--vert)} #histo img.nok{border-color:var(--rouge)}
+  #histo figcaption{font-size:10px;color:var(--gris);margin-top:2px}
+</style>
+<section id="poste" class="cache">
+  <div id="zoneVideo">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="cadre"><div></div></div>
+    <div id="voile"><b id="voileTexte">OK</b><small id="voileSous"></small></div>
+    <div id="barreHaut">
+      <span class="pastille" id="pastilleModele" title="Modele"></span>
+      <span class="pastille" id="pastilleMqtt" title="Suivi"></span>
+      <span class="pastille" id="pastilleArduino" title="Arduino"></span>
+      <span id="codeAffiche" class="mini"></span>
+      <span id="compteurs">
+        <span style="color:var(--vert)">OK <b id="nbOk">0</b></span>
+        <span style="color:var(--rouge)">NOK <b id="nbNok">0</b></span>
+      </span>
+    </div>
+  </div>
+  <div id="panneau">
+    <div id="etat">Appuie sur Demarrer.</div>
+    <div id="barreBoutons">
+      <button id="btnDemarrer" style="background:var(--vert)">Demarrer</button>
+      <button id="btnScanner">Scanner</button>
+      <button id="btnReglages">Reglages</button>
+    </div>
+    <div id="histo"></div>
+  </div>
+</section>
+
+<!-- =============== REGLAGES =============== -->
+<style>
+  #reglages{position:fixed;inset:0;background:var(--fond);overflow:auto;padding:18px;
+            padding-bottom:calc(32px + env(safe-area-inset-bottom));z-index:50}
+  #reglages .wrap{max-width:560px;margin:0 auto}
+  #qr{background:#fff;padding:10px;border-radius:10px;width:fit-content;margin-top:8px}
+  .aide{font-size:12px;color:var(--gris);margin-top:4px;line-height:1.45}
+</style>
+<section id="reglages" class="cache"><div class="wrap">
+  <h2>Reglages</h2>
+
+  <div class="sec">
+    <h3 style="font-size:15px">1. Modele IA</h3>
+    <label for="inModele">Lien du modele Teachable Machine</label>
+    <input id="inModele" placeholder="https://teachablemachine.withgoogle.com/models/XXXXXXXX/">
+    <div class="aide">Colle ici le lien donne par Teachable Machine apres l'entrainement, puis appuie sur Charger.</div>
+    <div class="ligne" style="margin-top:10px">
+      <button id="btnCharger" style="background:var(--vert)">Charger le modele</button>
+      <span id="etatModele" class="mini"></span>
+    </div>
+    <div id="blocClasses" class="cache">
+      <label for="selVide">Classe « socle vide »</label><select id="selVide"></select>
+      <label for="selOk">Classe « piece OK »</label><select id="selOk"></select>
+      <label for="selNok">Classe « piece NOK »</label><select id="selNok"></select>
+      <div class="aide">L'app devine ces classes a partir de leurs noms. Corrige si besoin.</div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3 style="font-size:15px">2. Decision</h3>
+    <label for="inSeuil">Seuil de confiance : <b id="vSeuil">90</b> %</label>
+    <input id="inSeuil" type="range" min="50" max="99" step="1">
+    <label for="inStab">Stabilite avant decision : <b id="vStab">1,0</b> s</label>
+    <input id="inStab" type="range" min="2" max="30" step="1">
+    <label for="inRearm">Rearmement sans classe « vide » : <b id="vRearm">3</b> s</label>
+    <input id="inRearm" type="range" min="1" max="15" step="1">
+    <div class="aide">La decision est prise quand la meme classe tient au-dessus du seuil pendant toute la duree de stabilite.</div>
+  </div>
+
+  <div class="sec">
+    <h3 style="font-size:15px">3. Alerte sur NOK</h3>
+    <label class="ligne"><input type="checkbox" id="chkSon" style="width:auto"> &nbsp;Son</label>
+    <label class="ligne"><input type="checkbox" id="chkVibre" style="width:auto"> &nbsp;Vibration</label>
+    <label class="ligne"><input type="checkbox" id="chkNotif" style="width:auto"> &nbsp;Notification Android</label>
+  </div>
+
+  <div class="sec">
+    <h3 style="font-size:15px">4. Suivi en direct</h3>
+    <label class="ligne"><input type="checkbox" id="chkMqtt" style="width:auto"> &nbsp;Envoyer les resultats</label>
+    <label for="inCode">Code du poste</label>
+    <input id="inCode" maxlength="12">
+    <div class="aide">Les autres telephones entrent ce code, ou scannent ce QR code, pour suivre en direct.</div>
+    <div id="qr"></div>
+    <div class="ligne" style="margin-top:8px">
+      <input id="inLienSuivi" readonly>
+      <button id="btnCopier">Copier le lien</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3 style="font-size:15px">5. Arduino</h3>
+    <div class="ligne">
+      <button id="btnArduino">Connecter l'Arduino</button>
+      <span id="etatArduino" class="mini">non connecte</span>
+    </div>
+    <div class="aide">Cable USB + adaptateur OTG. L'app envoie une lettre a l'Arduino : O pour OK, N pour NOK, V quand la piece est retiree. Si la connexion echoue, la demo marche quand meme avec l'ecran.</div>
+    <div class="ligne" style="margin-top:8px">
+      <button id="btnTestO">Test O</button>
+      <button id="btnTestN">Test N</button>
+    </div>
+  </div>
+
+  <button class="plein" id="btnFermerReglages" style="background:var(--vert);margin-top:4px">Fermer</button>
+  <p class="mini" style="margin-top:14px">Projet d'expertise SYHON — EMSI Tanger</p>
+</div></section>
+
+<!-- =============== SUIVI EN DIRECT =============== -->
+<style>
+  #suivi{padding:16px;max-width:560px;margin:0 auto;min-height:100%}
+  #suivi.alerte{background:#2A0B0B}
+  #verdictSuivi{border-radius:16px;padding:26px 16px;text-align:center;background:var(--carte);
+                border:1px solid var(--bord)}
+  #verdictSuivi b{display:block;font-size:52px;line-height:1;font-weight:800}
+  #verdictSuivi small{display:block;margin-top:6px;color:var(--gris);font-size:13px}
+  #photoSuivi{width:100%;max-width:260px;border-radius:12px;margin:12px auto 0;display:none}
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px;text-align:center}
+  .stats div{background:var(--carte);border:1px solid var(--bord);border-radius:12px;padding:12px 6px}
+  .stats b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+  .stats span{font-size:11px;color:var(--gris)}
+</style>
+<section id="suivi" class="cache">
+  <h2 style="font-size:20px">Suivi en direct</h2>
+  <div class="sec" id="blocConnexion">
+    <label for="inCodeSuivi">Code du poste</label>
+    <input id="inCodeSuivi" maxlength="12" placeholder="ex. 4821">
+    <button class="plein" id="btnSuivre" style="background:var(--vert);margin-top:10px">Suivre</button>
+    <div class="aide">Le code est affiche dans les reglages du poste de controle.</div>
+  </div>
+  <div id="blocSuivi" class="cache">
+    <div id="verdictSuivi"><b id="verdictTexte">—</b><small id="verdictSous">en attente d'une piece</small></div>
+    <img id="photoSuivi" alt="derniere piece controlee">
+    <div class="stats">
+      <div><b id="sNbOk" style="color:var(--vert)">0</b><span>OK</span></div>
+      <div><b id="sNbNok" style="color:var(--rouge)">0</b><span>NOK</span></div>
+      <div><b id="sTaux">—</b><span>taux NOK</span></div>
+    </div>
+    <div class="sec mini" id="etatSuivi">Connexion...</div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.5/dist/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+"use strict";
+
+/* ============================================================
+   SYHON — poste de controle qualite par IA
+   1. REGLAGES    2. MODELE    3. CAMERA    4. DECISION
+   5. ALERTES     6. ARDUINO   7. SUIVI     8. DEMARRAGE
+   ============================================================ */
+
+const $ = (id) => document.getElementById(id);
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";   // serveur de messages public et gratuit
+
+/* ---------- 1. REGLAGES (gardes dans le telephone) ---------- */
+const parDefaut = {
+  modele: "", vide: "", ok: "", nok: "",
+  seuil: 90, stab: 10, rearm: 3,
+  son: true, vibre: true, notif: true,
+  mqtt: true, code: String(Math.floor(1000 + Math.random() * 9000))
+};
+let R = Object.assign({}, parDefaut);
+
+function lireReglages() {
+  try {
+    const brut = localStorage.getItem("syhon");
+    if (brut) R = Object.assign({}, parDefaut, JSON.parse(brut));
+  } catch (e) { /* stockage indisponible : on garde les valeurs par defaut */ }
+}
+function ecrireReglages() {
+  try { localStorage.setItem("syhon", JSON.stringify(R)); } catch (e) {}
+}
+
+/* ---------- 2. MODELE IA ---------- */
+let modele = null, etiquettes = [];
+
+async function chargerModele(url) {
+  url = (url || "").trim();
+  if (!url) { $("etatModele").textContent = "lien vide"; return; }
+  if (!url.endsWith("/")) url += "/";
+  $("etatModele").textContent = "chargement...";
+  try {
+    modele = await tmImage.load(url + "model.json", url + "metadata.json");
+    etiquettes = modele.getClassLabels();
+    R.modele = url;
+    remplirClasses();
+    $("etatModele").textContent = etiquettes.length + " classes : " + etiquettes.join(", ");
+    $("pastilleModele").classList.add("vivant");
+    $("blocClasses").classList.remove("cache");
+    ecrireReglages();
+  } catch (e) {
+    modele = null;
+    $("etatModele").textContent = "echec : verifie le lien et la connexion";
+    $("pastilleModele").classList.remove("vivant");
+  }
+}
+
+// Devine quelle classe est Vide / OK / NOK a partir de son nom.
+// Attention : le mot « NOK » contient « OK », donc on teste NOK en premier.
+function devine(role) {
+  const bas = etiquettes.map(e => e.toLowerCase());
+  const test = {
+    nok: (s) => /nok|defaut|défaut|mauvais|ko|rebut/.test(s),
+    vide: (s) => /vide|empty|rien|aucun|fond/.test(s),
+    ok:  (s) => /ok|bon|bonne|conforme/.test(s)
+  };
+  if (role === "ok") {
+    for (let i = 0; i < bas.length; i++)
+      if (!test.nok(bas[i]) && !test.vide(bas[i]) && test.ok(bas[i])) return etiquettes[i];
+  } else {
+    for (let i = 0; i < bas.length; i++) if (test[role](bas[i])) return etiquettes[i];
+  }
+  return "";
+}
+
+function remplirClasses() {
+  [["selVide", "vide"], ["selOk", "ok"], ["selNok", "nok"]].forEach(([id, role]) => {
+    const sel = $(id);
+    sel.innerHTML = '<option value="">— aucune —</option>' +
+      etiquettes.map(e => '<option>' + e + '</option>').join("");
+    const choix = (R[role] && etiquettes.includes(R[role])) ? R[role] : devine(role);
+    sel.value = choix;
+    R[role] = choix;
+  });
+}
+
+/* ---------- 3. CAMERA ---------- */
+const video = $("video");
+const toile = document.createElement("canvas");  // 224x224 : ce que voit l'IA
+toile.width = toile.height = 224;
+const ctx = toile.getContext("2d");
+const toilePhoto = document.createElement("canvas"); // petite photo pour le suivi
+toilePhoto.width = toilePhoto.height = 240;
+const ctxPhoto = toilePhoto.getContext("2d");
+
+async function ouvrirCamera() {
+  const flux = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  });
+  video.srcObject = flux;
+  await video.play();
+}
+
+// Prend le carre central de l'image et le reduit : le modele attend un carre.
+function dessinerCarre(destination, taille) {
+  const l = video.videoWidth, h = video.videoHeight;
+  if (!l || !h) return false;
+  const cote = Math.min(l, h);
+  destination.drawImage(video, (l - cote) / 2, (h - cote) / 2, cote, cote, 0, 0, taille, taille);
+  return true;
+}
+
+/* ---------- 4. DECISION ---------- */
+// ATTENTE : on cherche une piece.  FIGE : verdict affiche, on attend le retrait.
+let etat = "ARRET", tictac = null;
+let classeTenue = "", debutTenue = 0, figeDepuis = 0;
+let nbOk = 0, nbNok = 0;
+
+function demarrer() {
+  if (!modele) { message("Charge d'abord le modele dans Reglages."); ouvrirReglages(); return; }
+  reveillerSon();
+  etat = "ATTENTE";
+  $("btnDemarrer").textContent = "Pause";
+  $("btnDemarrer").style.background = "var(--orange)";
+  if (!tictac) tictac = setInterval(boucle, 200);   // 5 images par seconde
+}
+function pause() {
+  etat = "ARRET";
+  clearInterval(tictac); tictac = null;
+  $("btnDemarrer").textContent = "Demarrer";
+  $("btnDemarrer").style.background = "var(--vert)";
+  message("En pause.");
+}
+
+async function boucle() {
+  if (!modele || !dessinerCarre(ctx, 224)) return;
+  let p;
+  try { p = await modele.predict(toile); } catch (e) { return; }
+  p.sort((a, b) => b.probability - a.probability);
+  const haut = p[0], nom = haut.className, score = haut.probability * 100;
+  const seuil = R.seuil;
+
+  const estOk = nom === R.ok, estNok = nom === R.nok, estVide = nom === R.vide;
+
+  if (etat === "ATTENTE") {
+    message(nom + " " + score.toFixed(0) + " %");
+    if ((estOk || estNok) && score >= seuil) {
+      if (nom !== classeTenue) { classeTenue = nom; debutTenue = Date.now(); }
+      else if (Date.now() - debutTenue >= R.stab * 100) decider(estOk ? "OK" : "NOK", score);
+    } else {
+      classeTenue = "";
+    }
+  } else if (etat === "FIGE") {
+    // Si une classe « vide » existe, on attend de la revoir. Sinon, on attend un delai.
+    if (R.vide) {
+      if (estVide && score >= seuil) rearmer();
+    } else if (Date.now() - figeDepuis >= R.rearm * 1000) {
+      rearmer();
+    }
+  }
+}
+
+function decider(verdict, score) {
+  etat = "FIGE"; figeDepuis = Date.now(); classeTenue = "";
+  if (verdict === "OK") nbOk++; else nbNok++;
+  $("nbOk").textContent = nbOk; $("nbNok").textContent = nbNok;
+
+  dessinerCarre(ctxPhoto, 240);
+  const photo = toilePhoto.toDataURL("image/jpeg", 0.5);
+
+  afficherVoile(verdict, score);
+  ajouterHistorique(verdict, photo);
+  if (verdict === "NOK") alerter();
+  envoyerArduino(verdict === "OK" ? "O" : "N");
+  publier({ verdict: verdict, score: Math.round(score), nbOk: nbOk, nbNok: nbNok, photo: photo, t: Date.now() });
+  message(verdict + " — " + score.toFixed(0) + " % " + (R.vide ? "(retire la piece)" : ""));
+}
+
+function rearmer() {
+  etat = "ATTENTE";
+  $("voile").classList.remove("on");
+  envoyerArduino("V");
+  publier({ verdict: "VIDE", nbOk: nbOk, nbNok: nbNok, t: Date.now() });
+}
+
+// Decision forcee par le bouton Scanner, sans attendre la stabilite.
+async function scannerMaintenant() {
+  if (!modele) { message("Charge d'abord le modele."); return; }
+  if (etat === "ARRET") demarrer();
+  if (!dessinerCarre(ctx, 224)) return;
+  const p = await modele.predict(toile);
+  p.sort((a, b) => b.probability - a.probability);
+  const nom = p[0].className, score = p[0].probability * 100;
+  if (nom === R.vide) { message("Rien a controler."); return; }
+  decider(nom === R.nok ? "NOK" : "OK", score);
+}
+
+function afficherVoile(verdict, score) {
+  const v = $("voile");
+  v.className = "on " + (verdict === "OK" ? "ok" : "nok");
+  $("voileTexte").textContent = verdict;
+  $("voileSous").textContent = "confiance " + score.toFixed(0) + " %";
+}
+
+function ajouterHistorique(verdict, photo) {
+  const f = document.createElement("figure");
+  f.innerHTML = '<img class="' + verdict.toLowerCase() + '" src="' + photo + '" alt="' + verdict + '">' +
+                '<figcaption>' + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + '</figcaption>';
+  $("histo").prepend(f);
+  while ($("histo").children.length > 20) $("histo").lastChild.remove();
+}
+
+const message = (t) => { $("etat").textContent = t; };
+
+/* ---------- 5. ALERTES SUR NOK ---------- */
+let audio = null;
+function reveillerSon() {   // un son n'est permis qu'apres un appui de l'utilisateur
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+  } catch (e) {}
+}
+function biper() {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "square"; o.frequency.value = 880;
+  g.gain.value = 0.12;
+  o.connect(g).connect(audio.destination);
+  o.start(); o.stop(audio.currentTime + 0.45);
+}
+let swPret = null;
+function alerter() {
+  if (R.son) biper();
+  if (R.vibre && navigator.vibrate) navigator.vibrate([220, 120, 220]);
+  if (R.notif && swPret && Notification.permission === "granted") {
+    swPret.showNotification("Piece NOK", { body: "Poste " + R.code + " — convoyeur arrete", tag: "syhon" })
+          .catch(() => {});
+  }
+}
+async function preparerNotifications() {
+  if (!("serviceWorker" in navigator) || !("Notification" in window)) return;
+  try {
+    swPret = await navigator.serviceWorker.register("sw.js");
+    if (Notification.permission === "default") await Notification.requestPermission();
+  } catch (e) { swPret = null; }   // sw.js absent : on garde le son et la vibration
+}
+
+/* ---------- 6. ARDUINO (USB) ---------- */
+// L'Arduino se presente comme un port serie USB. On lui envoie une lettre.
+let usb = null, usbIface = 0, usbSortie = 0;
+
+async function connecterArduino() {
+  if (!navigator.usb) { $("etatArduino").textContent = "USB non disponible dans ce navigateur"; return; }
+  try {
+    usb = await navigator.usb.requestDevice({ filters: [] });
+    await usb.open();
+    if (!usb.configuration) await usb.selectConfiguration(1);
+
+    // On cherche l'interface qui transporte les donnees (classe 0x0A = CDC Data).
+    let trouve = false;
+    for (const i of usb.configuration.interfaces) {
+      for (const a of i.alternates) {
+        if (a.interfaceClass === 0x0A || a.interfaceClass === 0xFF) {
+          const sortie = a.endpoints.find(e => e.direction === "out" && e.type === "bulk");
+          if (sortie) { usbIface = i.interfaceNumber; usbSortie = sortie.endpointNumber; trouve = true; }
+        }
+      }
+      if (trouve) break;
+    }
+    if (!trouve) throw new Error("interface introuvable");
+
+    await usb.claimInterface(usbIface);
+    // Reglage du port serie : 9600 bauds, 8 bits, sans parite, 1 stop.
+    await usb.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x22, value: 0x01, index: usbIface });
+    await usb.controlTransferOut({ requestType: "class", recipient: "interface", request: 0x20, value: 0x00, index: usbIface },
+                                 new Uint8Array([0x80, 0x25, 0x00, 0x00, 0x00, 0x00, 0x08]));
+    $("etatArduino").textContent = "connecte";
+    $("pastilleArduino").classList.add("vivant");
+  } catch (e) {
+    usb = null;
+    $("etatArduino").textContent = "echec : " + e.message;
+    $("pastilleArduino").classList.remove("vivant");
+  }
+}
+
+async function envoyerArduino(lettre) {
+  if (!usb) return;
+  try { await usb.transferOut(usbSortie, new TextEncoder().encode(lettre)); }
+  catch (e) { $("etatArduino").textContent = "perdu"; $("pastilleArduino").classList.remove("vivant"); usb = null; }
+}
+
+/* ---------- 7. SUIVI EN DIRECT (messages MQTT) ---------- */
+let client = null;
+const sujet = (code) => "syhon/" + code + "/resultat";
+
+function connecterMqtt(code, surMessage) {
+  try {
+    client = mqtt.connect(BROKER, { clientId: "syhon-" + Math.random().toString(16).slice(2), connectTimeout: 8000 });
+    client.on("connect", () => {
+      $("pastilleMqtt").classList.add("vivant");
+      if (surMessage) client.subscribe(sujet(code));
+      if ($("etatSuivi")) $("etatSuivi").textContent = "connecte au poste " + code;
+    });
+    client.on("message", (t, charge) => {
+      if (!surMessage) return;
+      try { surMessage(JSON.parse(charge.toString())); } catch (e) {}
+    });
+    client.on("error", () => { $("pastilleMqtt").classList.remove("vivant"); });
+    client.on("close", () => { $("pastilleMqtt").classList.remove("vivant"); });
+  } catch (e) {}
+}
+
+function publier(donnees) {
+  if (!R.mqtt || !client || !client.connected) return;
+  try { client.publish(sujet(R.code), JSON.stringify(donnees)); } catch (e) {}
+}
+
+function lancerSuivi(code) {
+  $("blocConnexion").classList.add("cache");
+  $("blocSuivi").classList.remove("cache");
+  reveillerSon();
+  if (Notification && Notification.permission === "default") Notification.requestPermission();
+  connecterMqtt(code, (d) => {
+    const ecran = $("suivi");
+    if (d.verdict === "VIDE") {
+      $("verdictTexte").textContent = "—";
+      $("verdictTexte").style.color = "";
+      $("verdictSous").textContent = "en attente d'une piece";
+      ecran.classList.remove("alerte");
+      return;
+    }
+    $("verdictTexte").textContent = d.verdict;
+    $("verdictTexte").style.color = d.verdict === "OK" ? "var(--vert)" : "var(--rouge)";
+    $("verdictSous").textContent = "confiance " + d.score + " %  ·  " +
+      new Date(d.t).toLocaleTimeString("fr-FR");
+    if (d.photo) { $("photoSuivi").src = d.photo; $("photoSuivi").style.display = "block"; }
+    $("sNbOk").textContent = d.nbOk; $("sNbNok").textContent = d.nbNok;
+    const total = d.nbOk + d.nbNok;
+    $("sTaux").textContent = total ? Math.round(d.nbNok * 100 / total) + " %" : "—";
+    if (d.verdict === "NOK") {
+      ecran.classList.add("alerte");
+      biper();
+      if (navigator.vibrate) navigator.vibrate([220, 120, 220]);
+      if (swPret && Notification.permission === "granted")
+        swPret.showNotification("Piece NOK", { body: "Poste " + code, tag: "syhon" }).catch(() => {});
+    } else {
+      ecran.classList.remove("alerte");
+    }
+  });
+}
+
+/* ---------- 8. DEMARRAGE ET BOUTONS ---------- */
+function montrer(id) {
+  ["accueil", "poste", "suivi"].forEach(s => $(s).classList.toggle("cache", s !== id));
+}
+function ouvrirReglages() { $("reglages").classList.remove("cache"); }
+
+function dessinerQr() {
+  const lien = location.origin + location.pathname + "#suivi-" + R.code;
+  $("inLienSuivi").value = lien;
+  $("qr").innerHTML = "";
+  try { new QRCode($("qr"), { text: lien, width: 150, height: 150 }); } catch (e) {}
+  $("codeAffiche").textContent = "poste " + R.code;
+}
+
+function brancherReglages() {
+  $("inModele").value = R.modele;
+  $("inSeuil").value = R.seuil; $("vSeuil").textContent = R.seuil;
+  $("inStab").value = R.stab;   $("vStab").textContent = (R.stab / 10).toFixed(1).replace(".", ",");
+  $("inRearm").value = R.rearm; $("vRearm").textContent = R.rearm;
+  $("chkSon").checked = R.son; $("chkVibre").checked = R.vibre; $("chkNotif").checked = R.notif;
+  $("chkMqtt").checked = R.mqtt; $("inCode").value = R.code;
+
+  $("inSeuil").oninput = e => { R.seuil = +e.target.value; $("vSeuil").textContent = R.seuil; ecrireReglages(); };
+  $("inStab").oninput  = e => { R.stab = +e.target.value; $("vStab").textContent = (R.stab/10).toFixed(1).replace(".", ","); ecrireReglages(); };
+  $("inRearm").oninput = e => { R.rearm = +e.target.value; $("vRearm").textContent = R.rearm; ecrireReglages(); };
+  ["son","vibre","notif","mqtt"].forEach(k => {
+    $("chk" + k[0].toUpperCase() + k.slice(1)).onchange = e => { R[k] = e.target.checked; ecrireReglages(); };
+  });
+  $("chkNotif").addEventListener("change", e => { if (e.target.checked) preparerNotifications(); });
+  $("inCode").onchange = e => { R.code = e.target.value.trim() || R.code; ecrireReglages(); dessinerQr(); };
+  ["selVide","selOk","selNok"].forEach((id, i) => {
+    $(id).onchange = e => { R[["vide","ok","nok"][i]] = e.target.value; ecrireReglages(); };
+  });
+  $("btnCharger").onclick = () => chargerModele($("inModele").value);
+  $("btnArduino").onclick = connecterArduino;
+  $("btnTestO").onclick = () => envoyerArduino("O");
+  $("btnTestN").onclick = () => envoyerArduino("N");
+  $("btnCopier").onclick = () => navigator.clipboard?.writeText($("inLienSuivi").value)
+      .then(() => $("btnCopier").textContent = "copie").catch(() => {});
+  $("btnFermerReglages").onclick = () => $("reglages").classList.add("cache");
+}
+
+async function entrerPoste() {
+  montrer("poste");
+  dessinerQr();
+  try { await ouvrirCamera(); }
+  catch (e) { message("Camera refusee. Autorise la camera, et verifie que la page est en https."); }
+  if (R.mqtt) connecterMqtt(R.code, null);
+  if (R.notif) preparerNotifications();
+  if (R.modele) { $("inModele").value = R.modele; chargerModele(R.modele); }
+  else { message("Charge le modele dans Reglages."); ouvrirReglages(); }
+}
+
+function demarrage() {
+  lireReglages();
+  brancherReglages();
+
+  $("btnModePoste").onclick = entrerPoste;
+  $("btnModeSuivi").onclick = () => montrer("suivi");
+  $("btnDemarrer").onclick = () => (etat === "ARRET" ? demarrer() : pause());
+  $("btnScanner").onclick = scannerMaintenant;
+  $("btnReglages").onclick = ouvrirReglages;
+  $("btnSuivre").onclick = () => {
+    const c = $("inCodeSuivi").value.trim();
+    if (c) lancerSuivi(c);
+  };
+
+  // Lien du QR code : #suivi-1234 ouvre directement le suivi.
+  const h = location.hash.match(/^#suivi-([A-Za-z0-9]+)$/);
+  if (h) { montrer("suivi"); $("inCodeSuivi").value = h[1]; lancerSuivi(h[1]); }
+}
+
+document.addEventListener("DOMContentLoaded", demarrage);
+</script>
+</body>
+</html>
