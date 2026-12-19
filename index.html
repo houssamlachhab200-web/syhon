@@ -340,7 +340,7 @@ function dessinerCarre(destination, taille) {
 /* ---------- 4. DECISION ---------- */
 // ATTENTE : on cherche une piece.  FIGE : verdict affiche, on attend le retrait.
 let etat = "ARRET", tictac = null;
-let classeTenue = "", debutTenue = 0, figeDepuis = 0;
+let classeTenue = "", debutTenue = 0, figeDepuis = 0, classeVerdict = "", absentDepuis = 0;
 let nbOk = 0, nbNok = 0;
 
 function demarrer() {
@@ -378,9 +378,12 @@ async function boucle() {
       classeTenue = "";
     }
   } else if (etat === "FIGE") {
-    // Si une classe « vide » existe, on attend de la revoir. Sinon, on attend un delai.
+    // La piece est toujours la tant que la classe du verdict reste au-dessus du seuil.
+    if (nom === classeVerdict && score >= seuil) absentDepuis = 0;
+    else if (!absentDepuis) absentDepuis = Date.now();
+    // Re-armement : classe « vide » revue, OU piece disparue de l'image pendant 1 s. Sinon, delai.
     if (R.vide) {
-      if (estVide && score >= seuil) rearmer();
+      if ((estVide && score >= seuil) || (absentDepuis && Date.now() - absentDepuis >= 1000)) rearmer();
     } else if (Date.now() - figeDepuis >= R.rearm * 1000) {
       rearmer();
     }
@@ -389,6 +392,7 @@ async function boucle() {
 
 function decider(verdict, score) {
   etat = "FIGE"; figeDepuis = Date.now(); classeTenue = "";
+  classeVerdict = verdict === "OK" ? R.ok : R.nok; absentDepuis = 0;
   if (verdict === "OK") nbOk++; else nbNok++;
   $("nbOk").textContent = nbOk; $("nbNok").textContent = nbNok;
 
