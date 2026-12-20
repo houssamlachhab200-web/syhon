@@ -65,7 +65,7 @@
   #cadre div{width:64vw;max-width:340px;aspect-ratio:1;border:3px dashed rgba(255,255,255,.55);border-radius:18px}
   #voile{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
          opacity:0;transition:opacity .12s;pointer-events:none}
-  #voile.on{opacity:.94}
+  #voile.on{opacity:.55}
   #voile b{font-size:19vw;line-height:1;font-weight:800;letter-spacing:2px}
   #voile small{font-size:5vw;margin-top:8px;opacity:.9}
   .ok{background:var(--vert)} .nok{background:var(--rouge)}
@@ -79,6 +79,13 @@
   #etat{font-size:14px;color:var(--gris);min-height:20px;margin-bottom:8px}
   #barreBoutons{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
   #barreBoutons button{padding:14px 6px;font-size:14px}
+  #btnApprendre{width:100%;margin-top:8px;background:#6d28d9;padding:12px 6px;font-size:14px}
+  #panneauAppr .grilleAppr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}
+  #panneauAppr .grilleAppr button{padding:18px 4px;font-size:15px;font-weight:700;touch-action:none;
+      -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #panneauAppr .grilleAppr small{display:block;font-size:13px;font-weight:400;margin-top:4px;opacity:.9}
+  #apVide{background:#475569} #apOk{background:var(--vert)} #apNok{background:var(--rouge)}
+  #panneauAppr .deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   #histo{display:flex;gap:6px;overflow-x:auto;margin-top:10px;scroll-snap-type:x proximity}
   #histo figure{margin:0;flex:0 0 auto;scroll-snap-align:start;text-align:center}
   #histo img{width:54px;height:54px;object-fit:cover;border-radius:8px;display:block;border:2px solid var(--bord)}
@@ -107,6 +114,19 @@
       <button id="btnDemarrer" style="background:var(--vert)">Demarrer</button>
       <button id="btnScanner">Scanner</button>
       <button id="btnReglages">Reglages</button>
+    </div>
+    <button id="btnApprendre">Apprendre ici (sans Teachable Machine)</button>
+    <div id="panneauAppr" class="cache">
+      <div class="aide" id="aideAppr">Garde le doigt appuye sur un bouton pour prendre des photos. Bouge un tout petit peu la piece entre chaque. Vise 40 photos par bouton, la piece OK et la piece NOK a la meme taille et au meme endroit.</div>
+      <div class="grilleAppr">
+        <button id="apVide">Table vide<small id="nVide">0</small></button>
+        <button id="apOk">Piece OK<small id="nOk">0</small></button>
+        <button id="apNok">Piece NOK<small id="nNok">0</small></button>
+      </div>
+      <div class="deux">
+        <button id="apEffacer">Tout effacer</button>
+        <button id="apFin" style="background:var(--vert)">Terminer</button>
+      </div>
     </div>
     <div id="histo"></div>
   </div>
@@ -224,6 +244,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@1.0.1/dist/mobilenet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/knn-classifier@1.2.2/dist/knn-classifier.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.5/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
@@ -240,7 +262,7 @@ const BROKER = "wss://broker.hivemq.com:8884/mqtt";   // serveur de messages pub
 
 /* ---------- 1. REGLAGES (gardes dans le telephone) ---------- */
 const parDefaut = {
-  modele: "", vide: "", ok: "", nok: "",
+  modele: "", source: "tm", vide: "", ok: "", nok: "",
   seuil: 90, stab: 10, rearm: 3,
   son: true, vibre: true, notif: true,
   mqtt: true, code: String(Math.floor(1000 + Math.random() * 9000))
@@ -268,7 +290,7 @@ async function chargerModele(url) {
   try {
     modele = await tmImage.load(url + "model.json", url + "metadata.json");
     etiquettes = modele.getClassLabels();
-    R.modele = url;
+    R.modele = url; R.source = "tm";
     remplirClasses();
     $("etatModele").textContent = etiquettes.length + " classes : " + etiquettes.join(", ");
     $("pastilleModele").classList.add("vivant");
@@ -310,6 +332,132 @@ function remplirClasses() {
   });
 }
 
+/* ---------- 2b. APPRENTISSAGE SUR LE TELEPHONE ---------- */
+// L'IA apprend avec la camera du telephone : un reseau tout fait (MobileNet) transforme chaque
+// image en nombres, puis on retrouve les images les plus proches (methode KNN). Pas de photos a envoyer.
+const NOMS_LOCAUX = { vide: "Vide", ok: "Piece OK", nok: "Piece NOK" };
+const MAX_PAR_CLASSE = 60;
+let reseau = null, knn = null, rafale = null;
+
+const modeleLocal = {
+  getClassLabels: () => [NOMS_LOCAUX.vide, NOMS_LOCAUX.ok, NOMS_LOCAUX.nok],
+  async predict(toileImg) {
+    const n = knn.getClassExampleCount();
+    // k = nombre de voisins compares : jamais plus que les photos de la plus petite classe,
+    // sinon la confiance ne pourrait pas atteindre 100 %.
+    const plusPetite = Math.min(n[NOMS_LOCAUX.vide] || 0, n[NOMS_LOCAUX.ok] || 0, n[NOMS_LOCAUX.nok] || 0);
+    const act = tf.tidy(() => reseau.infer(toileImg, true));
+    try {
+      const r = await knn.predictClass(act, Math.max(1, Math.min(10, plusPetite)));
+      return modeleLocal.getClassLabels().map(nom => ({ className: nom, probability: r.confidences[nom] || 0 }));
+    } finally { act.dispose(); }
+  }
+};
+
+async function preparerReseau() {
+  if (!reseau) {
+    message("Chargement de l'IA (une fois)...");
+    reseau = await mobilenet.load();
+  }
+  if (!knn) knn = knnClassifier.create();
+}
+
+function compteursAppr() {
+  const n = knn ? knn.getClassExampleCount() : {};
+  $("nVide").textContent = n[NOMS_LOCAUX.vide] || 0;
+  $("nOk").textContent = n[NOMS_LOCAUX.ok] || 0;
+  $("nNok").textContent = n[NOMS_LOCAUX.nok] || 0;
+  return n;
+}
+
+function capturerExemple(nom) {
+  if (!reseau || !knn || !dessinerCarre(ctx, 224)) return;
+  const n = knn.getClassExampleCount();
+  if ((n[nom] || 0) >= MAX_PAR_CLASSE) { message("Assez de photos pour « " + nom + " »."); return; }
+  const act = tf.tidy(() => reseau.infer(toile, true));
+  knn.addExample(act, nom);
+  act.dispose();
+  compteursAppr();
+}
+
+function debutRafale(nom, e) {
+  if (e) e.preventDefault();
+  if (rafale) return;
+  capturerExemple(nom);
+  rafale = setInterval(() => capturerExemple(nom), 220);
+}
+function finRafale() { if (rafale) { clearInterval(rafale); rafale = null; } }
+
+function sauverApprentissage() {
+  try {
+    const ds = knn.getClassifierDataset(), out = {};
+    for (const k in ds) out[k] = { s: ds[k].shape, d: Array.from(ds[k].dataSync(), v => Math.round(v * 1000) / 1000) };
+    localStorage.setItem("syhon_knn", JSON.stringify(out));
+    return true;
+  } catch (e) { return false; }
+}
+function restaurerApprentissage() {
+  try {
+    const brut = localStorage.getItem("syhon_knn");
+    if (!brut) return false;
+    const o = JSON.parse(brut), ds = {};
+    for (const k in o) ds[k] = tf.tensor2d(o[k].d, o[k].s);
+    knn.setClassifierDataset(ds);
+    return true;
+  } catch (e) { return false; }
+}
+
+function activerLocal() {
+  modele = modeleLocal;
+  etiquettes = modeleLocal.getClassLabels();
+  R.source = "local"; R.vide = NOMS_LOCAUX.vide; R.ok = NOMS_LOCAUX.ok; R.nok = NOMS_LOCAUX.nok;
+  ecrireReglages();
+  $("pastilleModele").classList.add("vivant");
+}
+
+async function ouvrirApprentissage() {
+  if (etat !== "ARRET") pause();
+  $("voile").classList.remove("on");
+  try { await preparerReseau(); }
+  catch (e) { message("Impossible de charger l'IA. Verifie la connexion internet."); return; }
+  if (!Object.keys(knn.getClassExampleCount()).length) restaurerApprentissage();
+  $("barreBoutons").classList.add("cache");
+  $("btnApprendre").classList.add("cache");
+  $("panneauAppr").classList.remove("cache");
+  compteursAppr();
+  message("Mode apprentissage : maintiens un bouton enfonce.");
+}
+
+function terminerApprentissage() {
+  finRafale();
+  const n = compteursAppr();
+  const manque = [NOMS_LOCAUX.vide, NOMS_LOCAUX.ok, NOMS_LOCAUX.nok].filter(c => (n[c] || 0) < 5);
+  if (manque.length) { message("Il manque des photos (minimum 5) pour : " + manque.join(", ")); return; }
+  const sauve = sauverApprentissage();
+  activerLocal();
+  $("panneauAppr").classList.add("cache");
+  $("barreBoutons").classList.remove("cache");
+  $("btnApprendre").classList.remove("cache");
+  message(sauve ? "IA prete. Appuie sur Demarrer." : "IA prete (non sauvegardee : memoire du telephone pleine). Appuie sur Demarrer.");
+}
+
+function brancherApprentissage() {
+  $("btnApprendre").onclick = ouvrirApprentissage;
+  [["apVide", NOMS_LOCAUX.vide], ["apOk", NOMS_LOCAUX.ok], ["apNok", NOMS_LOCAUX.nok]].forEach(([id, nom]) => {
+    const b = $(id);
+    b.addEventListener("pointerdown", e => debutRafale(nom, e));
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => b.addEventListener(ev, finRafale));
+    b.addEventListener("contextmenu", e => e.preventDefault());
+  });
+  $("apEffacer").onclick = () => {
+    if (knn) knn.clearAllClasses();
+    try { localStorage.removeItem("syhon_knn"); } catch (e) {}
+    compteursAppr();
+    message("Tout est efface. Recommence l'apprentissage.");
+  };
+  $("apFin").onclick = terminerApprentissage;
+}
+
 /* ---------- 3. CAMERA ---------- */
 const video = $("video");
 const toile = document.createElement("canvas");  // 224x224 : ce que voit l'IA
@@ -320,6 +468,7 @@ toilePhoto.width = toilePhoto.height = 240;
 const ctxPhoto = toilePhoto.getContext("2d");
 
 async function ouvrirCamera() {
+  if (video.srcObject) { try { video.srcObject.getTracks().forEach(t => t.stop()); } catch (e) {} }
   const flux = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
     audio: false
@@ -358,6 +507,20 @@ function pause() {
   $("btnDemarrer").style.background = "var(--vert)";
   message("En pause.");
 }
+
+// Surveille la camera : si l'image ne bouge plus pendant 2 s, on la relance.
+let dernierTemps = -1, gelCompte = 0, relance = false;
+async function surveillerCamera() {
+  if (video.paused) { try { await video.play(); } catch (e) {} }
+  if (video.currentTime === dernierTemps) gelCompte++; else { gelCompte = 0; dernierTemps = video.currentTime; }
+  if (gelCompte >= 10 && !relance) {
+    relance = true; gelCompte = 0;
+    message("Camera figee : relance...");
+    try { await ouvrirCamera(); } catch (e) {}
+    relance = false;
+  }
+}
+setInterval(() => { if ($("poste") && !$("poste").classList.contains("cache")) surveillerCamera(); }, 200);
 
 async function boucle() {
   if (!modele || !dessinerCarre(ctx, 224)) return;
@@ -630,13 +793,18 @@ async function entrerPoste() {
   catch (e) { message("Camera refusee. Autorise la camera, et verifie que la page est en https."); }
   if (R.mqtt) connecterMqtt(R.code, null);
   if (R.notif) preparerNotifications();
+  if (R.source === "local") {
+    try { await preparerReseau(); } catch (e) { message("Impossible de charger l'IA. Verifie la connexion internet."); return; }
+    if (restaurerApprentissage()) { activerLocal(); message("IA du telephone prete. Appuie sur Demarrer."); return; }
+  }
   if (R.modele) { $("inModele").value = R.modele; chargerModele(R.modele); }
-  else { message("Charge le modele dans Reglages."); ouvrirReglages(); }
+  else { message("Appuie sur « Apprendre ici » ou charge un modele dans Reglages."); }
 }
 
 function demarrage() {
   lireReglages();
   brancherReglages();
+  brancherApprentissage();
 
   $("btnModePoste").onclick = entrerPoste;
   $("btnModeSuivi").onclick = () => montrer("suivi");
