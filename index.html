@@ -162,6 +162,9 @@
 
   <div class="sec">
     <h3 style="font-size:15px">2. Decision</h3>
+    <label for="inZoom">Zoom de la camera : <b id="vZoom">1,0</b> x</label>
+    <input id="inZoom" type="range" min="10" max="30" step="1">
+    <div class="aide">Agrandit l'image au centre (cache les bords). L'IA voit la meme image zoomee. Apres un changement de zoom, refais l'apprentissage.</div>
     <label for="inSeuil">Seuil de confiance : <b id="vSeuil">90</b> %</label>
     <input id="inSeuil" type="range" min="50" max="99" step="1">
     <label for="inStab">Stabilite avant decision : <b id="vStab">1,0</b> s</label>
@@ -263,7 +266,7 @@ const BROKER = "wss://broker.hivemq.com:8884/mqtt";   // serveur de messages pub
 /* ---------- 1. REGLAGES (gardes dans le telephone) ---------- */
 const parDefaut = {
   modele: "", source: "tm", vide: "", ok: "", nok: "",
-  seuil: 90, stab: 10, rearm: 3,
+  seuil: 90, stab: 10, rearm: 3, zoom: 1,
   son: true, vibre: true, notif: true,
   mqtt: true, code: String(Math.floor(1000 + Math.random() * 9000))
 };
@@ -481,7 +484,7 @@ async function ouvrirCamera() {
 function dessinerCarre(destination, taille) {
   const l = video.videoWidth, h = video.videoHeight;
   if (!l || !h) return false;
-  const cote = Math.min(l, h);
+  const cote = Math.min(l, h) / (R.zoom || 1);
   destination.drawImage(video, (l - cote) / 2, (h - cote) / 2, cote, cote, 0, 0, taille, taille);
   return true;
 }
@@ -758,14 +761,23 @@ function dessinerQr() {
   $("codeAffiche").textContent = "poste " + R.code;
 }
 
+function appliquerZoom() {
+  video.style.transform = "scale(" + (R.zoom || 1) + ")";
+  video.style.transformOrigin = "center center";
+  $("vZoom").textContent = (R.zoom || 1).toFixed(1).replace(".", ",");
+}
+
 function brancherReglages() {
   $("inModele").value = R.modele;
+  $("inZoom").value = Math.round((R.zoom || 1) * 10);
+  appliquerZoom();
   $("inSeuil").value = R.seuil; $("vSeuil").textContent = R.seuil;
   $("inStab").value = R.stab;   $("vStab").textContent = (R.stab / 10).toFixed(1).replace(".", ",");
   $("inRearm").value = R.rearm; $("vRearm").textContent = R.rearm;
   $("chkSon").checked = R.son; $("chkVibre").checked = R.vibre; $("chkNotif").checked = R.notif;
   $("chkMqtt").checked = R.mqtt; $("inCode").value = R.code;
 
+  $("inZoom").oninput = e => { R.zoom = (+e.target.value) / 10; appliquerZoom(); ecrireReglages(); };
   $("inSeuil").oninput = e => { R.seuil = +e.target.value; $("vSeuil").textContent = R.seuil; ecrireReglages(); };
   $("inStab").oninput  = e => { R.stab = +e.target.value; $("vStab").textContent = (R.stab/10).toFixed(1).replace(".", ","); ecrireReglages(); };
   $("inRearm").oninput = e => { R.rearm = +e.target.value; $("vRearm").textContent = R.rearm; ecrireReglages(); };
