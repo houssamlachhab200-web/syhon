@@ -387,7 +387,7 @@ const COULEUR_CLASSE = {};
 COULEUR_CLASSE[NOMS_LOCAUX.vide] = "#475569";
 COULEUR_CLASSE[NOMS_LOCAUX.ok] = "#16A34A";
 COULEUR_CLASSE[NOMS_LOCAUX.nok] = "#DC2626";
-let reseau = null, tete = null, rafale = null, entrainement = false, teteEnCours = false;
+let reseau = null, tete = null, rafale = null, entrainement = false, teteEnCours = false, prepaEnCours = false;
 const exemples = {};        // { "Vide": [ {a: Float32Array(1024), v: [variantes], im: "data:image/jpeg..."} ], ... }
 Object.keys(COULEUR_CLASSE).forEach(n => { exemples[n] = []; });
 let classeActive = NOMS_LOCAUX.vide;
@@ -640,6 +640,15 @@ async function preparerTete() {
 // Les photos ont change : les nouvelles couches doivent etre entrainees de nouveau.
 function invaliderTete() { try { localStorage.removeItem("syhon_tete_n"); } catch (e) {} }
 
+// Charge MobileNet, entraine (ou recharge) les nouvelles couches, puis active l'IA du telephone.
+async function preparerLocal() {
+  if (modele === modeleLocal) return;
+  await preparerReseau();
+  await preparerTete();
+  activerLocal();
+  message("IA du telephone prete. Appuie sur Demarrer.");
+}
+
 function activerLocal() {
   modele = modeleLocal;
   etiquettes = modeleLocal.getClassLabels();
@@ -772,8 +781,20 @@ let classeTenue = "", debutTenue = 0, figeDepuis = 0, classeVerdict = "", absent
 let nbOk = 0, nbNok = 0;
 
 function demarrer() {
-  if (!modele && (teteEnCours || promesseReseau)) { message("L'IA se prepare (chargement / entrainement). Attends le message « IA du telephone prete », puis appuie sur Demarrer."); return; }
-  if (!modele) { message("Charge d'abord le modele dans Reglages."); ouvrirReglages(); return; }
+  if (!modele) {
+    if (prepaEnCours) { message("L'IA se prepare. Attends le message « IA du telephone prete »."); return; }
+    if (!nbExemples()) restaurerApprentissage();
+    if (nbExemples() && apprentissageComplet()) {
+      prepaEnCours = true;
+      message("Preparation de l'IA...");
+      preparerLocal().then(() => { prepaEnCours = false; demarrer(); })
+                     .catch(e => { prepaEnCours = false; message("IA non prete : " + (e && e.message ? e.message : e) + " — reappuie sur Demarrer."); });
+      return;
+    }
+    if (nbExemples()) { message("Apprentissage incomplet (minimum 5 photos par classe) : appuie sur « Apprendre ici »."); return; }
+    if (R.modele) { message("Chargement du modele..."); chargerModele(R.modele); return; }
+    message("Aucune photo sur ce telephone : appuie sur « Apprendre ici »."); return;
+  }
   reveillerSon();
   etat = "ATTENTE";
   $("btnDemarrer").textContent = "Pause";
@@ -1142,18 +1163,18 @@ async function entrerPoste() {
   catch (e) { message("Camera refusee. Autorise la camera, et verifie que la page est en https."); }
   if (R.mqtt) connecterMqtt(R.code, null);
   if (R.notif) preparerNotifications();
-  if (R.source === "local") {
-    try { await preparerReseau(); } catch (e) { message("Impossible de charger l'IA. Verifie la connexion internet."); return; }
-    if (restaurerApprentissage()) {
-      if (apprentissageComplet()) {
-        try { await preparerTete(); activerLocal(); message("IA du telephone prete. Appuie sur Demarrer."); }
-        catch (e) { message("Entrainement impossible : " + (e && e.message ? e.message : e)); }
-      } else message("Apprentissage incomplet : appuie sur « Apprendre ici » et termine-le.");
-      return;
-    }
+  // Des photos sur ce telephone ? On repart dessus, quel que soit le reglage enregistre.
+  if (!nbExemples()) restaurerApprentissage();
+  if (nbExemples()) {
+    if (!apprentissageComplet()) { message("Apprentissage incomplet (minimum 5 photos par classe) : appuie sur « Apprendre ici »."); return; }
+    prepaEnCours = true;
+    try { await preparerLocal(); }
+    catch (e) { message("IA non prete : " + (e && e.message ? e.message : e) + " — appuie sur Demarrer pour reessayer."); }
+    finally { prepaEnCours = false; }
+    return;
   }
   if (R.modele) { $("inModele").value = R.modele; chargerModele(R.modele); }
-  else { message("Appuie sur « Apprendre ici » ou charge un modele dans Reglages."); }
+  else { message("Appuie sur « Apprendre ici » pour prendre les photos."); }
 }
 
 function demarrage() {
