@@ -387,7 +387,7 @@ const COULEUR_CLASSE = {};
 COULEUR_CLASSE[NOMS_LOCAUX.vide] = "#475569";
 COULEUR_CLASSE[NOMS_LOCAUX.ok] = "#16A34A";
 COULEUR_CLASSE[NOMS_LOCAUX.nok] = "#DC2626";
-let reseau = null, tete = null, rafale = null, entrainement = false;
+let reseau = null, tete = null, rafale = null, entrainement = false, teteEnCours = false;
 const exemples = {};        // { "Vide": [ {a: Float32Array(1024), v: [variantes], im: "data:image/jpeg..."} ], ... }
 Object.keys(COULEUR_CLASSE).forEach(n => { exemples[n] = []; });
 let classeActive = NOMS_LOCAUX.vide;
@@ -601,6 +601,10 @@ function majEntrainement(e, logs) {
 }
 
 async function entrainer() {
+  teteEnCours = true;
+  try { return await entrainer2(); } finally { teteEnCours = false; }
+}
+async function entrainer2() {
   localStorage.removeItem("syhon_tete_n");
   const { train, val } = jeuDonnees();
   if (tete) { try { tete.dispose(); } catch (e) {} tete = null; }
@@ -768,6 +772,7 @@ let classeTenue = "", debutTenue = 0, figeDepuis = 0, classeVerdict = "", absent
 let nbOk = 0, nbNok = 0;
 
 function demarrer() {
+  if (!modele && (teteEnCours || promesseReseau)) { message("L'IA se prepare (chargement / entrainement). Attends le message « IA du telephone prete », puis appuie sur Demarrer."); return; }
   if (!modele) { message("Charge d'abord le modele dans Reglages."); ouvrirReglages(); return; }
   reveillerSon();
   etat = "ATTENTE";
@@ -800,7 +805,9 @@ setInterval(() => { if ($("poste") && !$("poste").classList.contains("cache")) s
 async function boucle() {
   if (!modele || !dessinerCarre(ctx, 224)) return;
   let p;
-  try { p = await modele.predict(toile); } catch (e) { return; }
+  try { p = await modele.predict(toile); }
+  catch (e) { message("Erreur de l'IA : " + (e && e.message ? e.message : e)); return; }
+  const detail = p.map(x => x.className + " " + Math.round(x.probability * 100) + " %").join(" | ");
   p.sort((a, b) => b.probability - a.probability);
   const haut = p[0], nom = haut.className, score = haut.probability * 100;
   const seuil = R.seuil;
@@ -808,7 +815,7 @@ async function boucle() {
   const estOk = nom === R.ok, estNok = nom === R.nok, estVide = nom === R.vide;
 
   if (etat === "ATTENTE") {
-    message(nom + " " + score.toFixed(0) + " %");
+    message(detail);
     if ((estOk || estNok) && score >= seuil) {
       if (nom !== classeTenue) { classeTenue = nom; debutTenue = Date.now(); }
       else if (Date.now() - debutTenue >= R.stab * 100) decider(estOk ? "OK" : "NOK", score);
