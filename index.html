@@ -409,11 +409,22 @@ const modeleLocal = {
   }
 };
 
-async function preparerReseau() {
-  if (!reseau) {
-    message("Chargement de l'IA (une fois)...");
-    reseau = await mobilenet.load();
+// Chargement de MobileNet : une seule fois, avec un compteur pour voir que ca avance.
+let promesseReseau = null;
+function preparerReseau() {
+  if (reseau) return Promise.resolve(reseau);
+  if (!promesseReseau) {
+    const debut = Date.now();
+    const minuteur = setInterval(() => {
+      const sec = Math.round((Date.now() - debut) / 1000);
+      message("Chargement de l'IA : " + sec + " s" + (sec > 20 ? " (connexion lente ? verifie internet)" : ""));
+    }, 1000);
+    message("Chargement de l'IA...");
+    promesseReseau = mobilenet.load()
+      .then(r => { reseau = r; clearInterval(minuteur); return r; })
+      .catch(e => { clearInterval(minuteur); promesseReseau = null; throw e; });
   }
+  return promesseReseau;
 }
 
 const nbExemples = () => Object.keys(exemples).reduce((s, n) => s + exemples[n].length, 0);
@@ -441,7 +452,12 @@ function embVariante(k) {
 }
 
 function capturerExemple(nom) {
-  if (!reseau || !dessinerCarre(ctx, 224)) return;
+  if (!reseau) {
+    message("L'IA se charge encore, attends un instant puis maintiens de nouveau.");
+    preparerReseau().catch(() => message("Impossible de charger l'IA. Verifie la connexion internet."));
+    return;
+  }
+  if (!dessinerCarre(ctx, 224)) return;
   if (exemples[nom].length >= MAX_PAR_CLASSE) { message("Assez de photos pour « " + nom + " » (maximum " + MAX_PAR_CLASSE + ")."); return; }
   const act = tf.tidy(() => reseau.infer(toile, true));
   const a = new Float32Array(act.dataSync());
@@ -631,15 +647,18 @@ function activerLocal() {
 async function ouvrirApprentissage() {
   if (etat !== "ARRET") pause();
   $("voile").classList.remove("on");
-  try { await preparerReseau(); }
-  catch (e) { message("Impossible de charger l'IA. Verifie la connexion internet."); return; }
   if (!nbExemples()) restaurerApprentissage();
+  // L'ecran d'apprentissage s'ouvre tout de suite ; l'IA se charge pendant ce temps.
   $("barreBoutons").classList.add("cache");
   $("btnApprendre").classList.add("cache");
   $("btnStatsPoste").classList.add("cache");
   $("panneauAppr").classList.remove("cache");
   choisirClasse(classeActive);
   compteursAppr();
+  if (!reseau) {
+    try { await preparerReseau(); }
+    catch (e) { message("Impossible de charger l'IA. Verifie la connexion internet, puis maintiens « Ajouter » pour reessayer."); return; }
+  }
   message("Mode apprentissage : touche une classe, puis maintiens « Ajouter ».");
 }
 
@@ -655,6 +674,7 @@ async function terminerApprentissage() {
   $("apTrainBarre").style.width = "0";
   const sauve = sauverApprentissage();
   try {
+    await preparerReseau();
     const r = await entrainer();
     activerLocal();
     $("panneauAppr").classList.add("cache");
