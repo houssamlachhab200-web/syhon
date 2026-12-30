@@ -836,7 +836,7 @@ async function boucle() {
   const estOk = nom === R.ok, estNok = nom === R.nok, estVide = nom === R.vide;
 
   if (etat === "ATTENTE") {
-    message(detail);
+    message(detail + (R.mqtt && !telephoneConnecte() ? " — TELEPHONE NON CONNECTE" : ""));
     if ((estOk || estNok) && score >= seuil) {
       if (nom !== classeTenue) { classeTenue = nom; debutTenue = Date.now(); }
       else if (Date.now() - debutTenue >= R.stab * 100) decider(estOk ? "OK" : "NOK", score);
@@ -844,7 +844,7 @@ async function boucle() {
       classeTenue = "";
     }
   } else if (etat === "FIGE") {
-    message("Verdict " + classeVerdict + " | l'IA voit : " + nom + " " + score.toFixed(0) + " %");
+    message("Verdict " + classeVerdict + " | " + envoiTxt);
     // La piece est toujours la tant que la classe du verdict reste au-dessus du seuil.
     if (nom === classeVerdict && score >= Math.max(50, seuil - 25)) absentDepuis = 0;
     else if (!absentDepuis) absentDepuis = Date.now();
@@ -1066,9 +1066,19 @@ function connecterMqtt(code, surMessage) {
   } catch (e) {}
 }
 
+// Etat du dernier envoi, affiche sous la video.
+let envoiTxt = "";
+const telephoneConnecte = () => !!(client && client.connected);
 function publier(donnees) {
-  if (!R.mqtt || !client || !client.connected) return;
-  try { client.publish(sujet(R.code), JSON.stringify(donnees)); } catch (e) {}
+  if (!R.mqtt) { envoiTxt = "Envoi desactive (Reglages)"; return; }
+  if (!client) connecterMqtt(R.code, null);
+  if (!telephoneConnecte()) { envoiTxt = "PAS ENVOYE : telephone non connecte"; return; }
+  envoiTxt = "Envoi en cours...";
+  try {
+    // qos 1 : le serveur confirme qu'il a bien recu le message
+    client.publish(sujet(R.code), JSON.stringify(donnees), { qos: 1 },
+      (e) => { envoiTxt = e ? "PAS ENVOYE : " + e.message : "Envoye au PC ✓"; });
+  } catch (e) { envoiTxt = "PAS ENVOYE : " + e.message; }
 }
 
 function lancerSuivi(code) {
@@ -1076,7 +1086,7 @@ function lancerSuivi(code) {
   $("blocConnexion").classList.add("cache");
   $("blocSuivi").classList.remove("cache");
   reveillerSon();
-  if (Notification && Notification.permission === "default") Notification.requestPermission();
+  if (window.Notification && Notification.permission === "default") Notification.requestPermission();
   connecterMqtt(code, (d) => {
     const ecran = $("suivi");
     if (d.verdict === "VIDE") {
