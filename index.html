@@ -97,6 +97,19 @@
   #apTrain i{display:block;height:100%;width:0;background:var(--vert);transition:width .2s}
   #apAjouter{width:100%;padding:18px 4px;font-size:15px;font-weight:700;touch-action:none;margin-bottom:8px;
       -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  /* Mode apprentissage : la camera reste grande, le reste est compact. */
+  #poste:has(#panneauAppr:not(.cache)) #zoneVideo{min-height:45%}
+  #poste:has(#panneauAppr:not(.cache)) #panneau{min-height:0;overflow-y:auto;padding-top:6px}
+  #poste:has(#panneauAppr:not(.cache)) #histo,
+  #poste:has(#panneauAppr:not(.cache)) #aideAppr{display:none}
+  #poste:has(#panneauAppr:not(.cache)) #etat{font-size:12px;margin-bottom:4px;min-height:0}
+  #panneauAppr .grilleAppr{margin:4px 0}
+  #panneauAppr .grilleAppr button{padding:8px 4px;font-size:14px}
+  #panneauAppr .grilleAppr small{margin-top:0}
+  #panneauAppr #galerie{max-height:66px;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));margin:2px 0 6px}
+  #panneauAppr #apAjouter{padding:14px 4px;margin-bottom:6px}
+  #panneauAppr .deux button{padding:9px 4px;font-size:13px}
+  #panneauAppr #apFin{padding:11px 4px;margin-top:6px !important}
   #histo{display:flex;gap:6px;overflow-x:auto;margin-top:10px;scroll-snap-type:x proximity}
   #histo figure{margin:0;flex:0 0 auto;scroll-snap-align:start;text-align:center}
   #histo img{width:54px;height:54px;object-fit:cover;border-radius:8px;display:block;border:2px solid var(--bord)}
